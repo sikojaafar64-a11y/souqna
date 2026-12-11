@@ -1,0 +1,20 @@
+name: keepalive
+
+# يبقي مشروع Supabase المجاني نشطاً (لا يتوقف بعد أسبوع خمول)
+on:
+  schedule:
+    - cron: "17 3 */2 * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping Supabase REST
+        run: |
+          curl -fsS "https://latvrufvabmjwyuvqakm.supabase.co/rest/v1/profiles?select=id&limit=1" \
+            -H "apikey: sb_publishable_0EJCC44n8GPVUoaZRlNz_w_Tew6i3WU" > /dev/null
+          echo "Supabase is awake."

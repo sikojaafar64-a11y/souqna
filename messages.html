@@ -1,0 +1,375 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>الرسائل — سوقنا</title>
+  <meta name="description" content="محادثات خاصة بين أعضاء سوقنا.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css?v=4">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%9B%8D%EF%B8%8F%3C/text%3E%3C/svg%3E">
+</head>
+<body data-page="messages">
+  <header id="site-header" class="site-header"></header>
+
+  <main class="container">
+    <div class="chat-shell" id="chat-shell">
+      <aside class="conv-panel" aria-label="قائمة المحادثات">
+        <div class="conv-head">
+          <div>
+            <h2>الرسائل</h2>
+            <span class="hint" id="conv-hint">محادثاتك الخاصة</span>
+          </div>
+          <button class="icon-btn" id="new-chat-btn" title="محادثة جديدة" aria-label="محادثة جديدة" style="color:var(--primary);border-color:#c7e9e4">＋</button>
+        </div>
+        <div class="conv-list" id="conv-list">
+          <div class="loading-row"><span class="spinner"></span> جاري التحميل...</div>
+        </div>
+      </aside>
+
+      <section class="chat-panel" id="chat-panel" aria-label="المحادثة">
+        <div class="chat-placeholder">
+          <span class="big" aria-hidden="true">💬</span>
+          <h3>محادثاتك في مكان واحد</h3>
+          <p>اختر محادثة من القائمة، أو ابدأ محادثة جديدة مع أي عضو أو بائع.</p>
+          <button class="btn btn-primary" id="empty-new-chat" type="button">＋ محادثة جديدة</button>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="footer-inner container">
+      <span>🛍️ سوقنا — منظمة مجتمعية · جميع الحقوق محفوظة 2026</span>
+      <a href="index.html">تصفّح المنتجات</a>
+    </div>
+  </footer>
+
+  <dialog class="modal" id="new-chat-dialog">
+    <div class="modal-head">
+      <h3>محادثة جديدة</h3>
+      <button class="icon-btn" id="close-dialog" type="button" aria-label="إغلاق">✕</button>
+    </div>
+    <div class="modal-body">
+      <input class="input" id="member-search" placeholder="ابحث بالاسم أو اسم المستخدم..." autocomplete="off">
+      <div class="member-list" id="member-list">
+        <div class="loading-row"><span class="spinner"></span> جاري التحميل...</div>
+      </div>
+    </div>
+  </dialog>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.58.0/dist/umd/supabase.js"></script>
+  <script src="config.js?v=4"></script>
+  <script src="app.js?v=4"></script>
+  <script>
+    const shell = document.getElementById("chat-shell");
+    const convList = document.getElementById("conv-list");
+    const chatPanel = document.getElementById("chat-panel");
+    const dialog = document.getElementById("new-chat-dialog");
+    const memberList = document.getElementById("member-list");
+    const memberSearch = document.getElementById("member-search");
+
+    const params = new URLSearchParams(location.search);
+    const initialTo = params.get("to");
+    const initialProduct = params.get("product");
+
+    const state = {
+      me: null,
+      conversations: [],
+      activePeerId: null,
+      activePeer: null,
+      messages: [],
+      sending: false,
+      prefill: null,
+    };
+
+    function startPolling() {
+      clearInterval(state.threadTimer);
+      clearInterval(state.listTimer);
+      state.threadTimer = setInterval(async () => {
+        if (!state.activePeerId || document.hidden) return;
+        try {
+          const data = await Souq.api(
+            `/api/conversations/${encodeURIComponent(state.activePeerId)}/messages`
+          );
+          if (data.messages.length !== state.messages.length) {
+            state.messages = data.messages;
+            renderMessages();
+            loadConversations({ silent: true });
+          }
+        } catch {}
+      }, 4000);
+      state.listTimer = setInterval(() => {
+        if (!document.hidden) loadConversations({ silent: true });
+      }, 9000);
+    }
+
+    async function loadConversations(opts = {}) {
+      if (!opts.silent) {
+        convList.innerHTML =
+          '<div class="loading-row"><span class="spinner"></span> جاري التحميل...</div>';
+      }
+      try {
+        const data = await Souq.api("/api/conversations");
+        state.conversations = data.conversations || [];
+        Souq.setUnread(data.totalUnread || 0);
+        renderConversations();
+      } catch (err) {
+        if (!opts.silent) {
+          convList.innerHTML =
+            '<div class="chat-empty">تعذّر تحميل المحادثات.<br>أعد تحديث الصفحة.</div>';
+        }
+      }
+    }
+
+    function renderConversations() {
+      const list = state.conversations;
+      if (!list.length) {
+        convList.innerHTML = `
+          <div class="chat-empty">
+            <div style="font-size:40px;margin-bottom:8px">📭</div>
+            لا توجد محادثات بعد.<br>ابدأ محادثة مع بائع أو عضو.
+            <div style="margin-top:14px"><button class="btn btn-primary" type="button" onclick="openNewChat()">＋ محادثة جديدة</button></div>
+          </div>`;
+        return;
+      }
+      convList.innerHTML = list
+        .map((c) => {
+          const last = c.lastMessage;
+          const preview = (last.mine ? "أنت: " : "") + last.body;
+          return `
+            <button class="conv-item${state.activePeerId === c.peer.id ? " active" : ""}" type="button" data-peer="${Souq.esc(c.peer.id)}">
+              ${Souq.avatarHTML(c.peer, 42)}
+              <div class="conv-body">
+                <div class="conv-name">${Souq.esc(c.peer.name)} ${Souq.verifiedHTML(c.peer)}</div>
+                <div class="conv-preview">${Souq.esc(preview)}</div>
+              </div>
+              <div class="conv-meta">
+                <span class="conv-time">${Souq.timeAgo(last.createdAt)}</span>
+                ${c.unread ? `<span class="unread">${c.unread > 99 ? "99+" : c.unread}</span>` : ""}
+              </div>
+            </button>`;
+        })
+        .join("");
+
+      convList.querySelectorAll(".conv-item").forEach((btn) => {
+        btn.addEventListener("click", () => openThread(btn.dataset.peer));
+      });
+    }
+
+    async function openThread(peerId, opts = {}) {
+      try {
+        const data = await Souq.api(
+          `/api/conversations/${encodeURIComponent(peerId)}/messages`
+        );
+        state.activePeerId = peerId;
+        state.activePeer = data.peer;
+        state.messages = data.messages || [];
+        state.prefill = opts.prefill || null;
+        shell.classList.add("chat-open");
+        renderChatPanel();
+        renderMessages();
+        if (state.prefill && !state.messages.length) {
+          const ta = document.getElementById("composer-input");
+          if (ta) {
+            ta.value = state.prefill;
+            autoGrow(ta);
+            ta.focus();
+          }
+          state.prefill = null;
+        } else {
+          const ta = document.getElementById("composer-input");
+          if (ta && window.innerWidth > 820) ta.focus();
+        }
+        loadConversations({ silent: true });
+      } catch (err) {
+        Souq.toast(err.message, "error");
+      }
+    }
+
+    function renderChatPanel() {
+      const peer = state.activePeer || {};
+      chatPanel.innerHTML = `
+        <div class="chat-head">
+          <button class="chat-back" id="chat-back" type="button" aria-label="رجوع">→</button>
+          ${Souq.avatarHTML(peer, 38)}
+          <div class="chat-peer">
+            <div class="chat-peer-name">${Souq.esc(peer.name || "")} ${Souq.verifiedHTML(peer)}</div>
+            <div class="chat-peer-sub">@${Souq.esc(peer.username || "")} · رسالة خاصة</div>
+          </div>
+        </div>
+        <div class="chat-messages" id="chat-messages"></div>
+        <div class="chat-composer">
+          <textarea id="composer-input" rows="1" maxlength="1000" placeholder="اكتب رسالتك..." aria-label="نص الرسالة"></textarea>
+          <button class="send-btn" id="send-btn" type="button" aria-label="إرسال">➤</button>
+        </div>`;
+
+      document.getElementById("chat-back").addEventListener("click", () => {
+        shell.classList.remove("chat-open");
+      });
+
+      const ta = document.getElementById("composer-input");
+      ta.addEventListener("input", () => autoGrow(ta));
+      ta.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+          e.preventDefault();
+          sendMessage();
+        }
+      });
+      document.getElementById("send-btn").addEventListener("click", sendMessage);
+    }
+
+    function autoGrow(el) {
+      el.style.height = "auto";
+      el.style.height = Math.min(el.scrollHeight, 120) + "px";
+    }
+
+    function renderMessages() {
+      const box = document.getElementById("chat-messages");
+      if (!box) return;
+      const msgs = state.messages;
+
+      if (!msgs.length) {
+        box.innerHTML = `<div class="chat-placeholder" style="flex:1">
+            <span class="big" aria-hidden="true">👋</span>
+            <h3>ابدأ المحادثة</h3>
+            <p>أرسل أول رسالة إلى ${Souq.esc((state.activePeer && state.activePeer.name) || "هذا العضو")}.</p>
+          </div>`;
+        return;
+      }
+
+      let lastDay = "";
+      const html = [];
+      for (const msg of msgs) {
+        const day = Souq.dayLabel(msg.createdAt);
+        if (day !== lastDay) {
+          html.push(`<div class="date-sep">${Souq.esc(day)}</div>`);
+          lastDay = day;
+        }
+        const product = msg.product
+          ? `<a class="msg-product" href="product.html?id=${encodeURIComponent(msg.product.id)}">🛍️ ${Souq.esc(msg.product.title)}</a>`
+          : "";
+        html.push(`
+          <div class="msg-row ${msg.mine ? "mine" : "theirs"}">
+            <div class="bubble">
+              ${product}
+              ${Souq.esc(msg.body)}
+              <span class="msg-time">${Souq.clock(msg.createdAt)}</span>
+            </div>
+          </div>`);
+      }
+      box.innerHTML = html.join("");
+      box.scrollTop = box.scrollHeight;
+    }
+
+    async function sendMessage() {
+      if (state.sending || !state.activePeerId) return;
+      const ta = document.getElementById("composer-input");
+      const sendBtn = document.getElementById("send-btn");
+      const text = ta.value.trim();
+      if (!text) return;
+
+      state.sending = true;
+      sendBtn.disabled = true;
+      try {
+        const data = await Souq.api(
+          `/api/conversations/${encodeURIComponent(state.activePeerId)}/messages`,
+          { body: { body: text } }
+        );
+        state.messages.push(data.message);
+        ta.value = "";
+        autoGrow(ta);
+        renderMessages();
+        loadConversations({ silent: true });
+        ta.focus();
+      } catch (err) {
+        Souq.toast(err.message, "error");
+      } finally {
+        state.sending = false;
+        sendBtn.disabled = false;
+      }
+    }
+
+    // ---------- محادثة جديدة ----------
+    async function openNewChat() {
+      memberSearch.value = "";
+      dialog.showModal();
+      await loadMembers("");
+      memberSearch.focus();
+    }
+
+    window.openNewChat = openNewChat;
+
+    document.getElementById("new-chat-btn").addEventListener("click", openNewChat);
+    document.getElementById("empty-new-chat").addEventListener("click", openNewChat);
+    document.getElementById("close-dialog").addEventListener("click", () => dialog.close());
+    dialog.addEventListener("click", (e) => {
+      if (e.target === dialog) dialog.close();
+    });
+
+    async function loadMembers(q) {
+      memberList.innerHTML =
+        '<div class="loading-row"><span class="spinner"></span> جاري التحميل...</div>';
+      try {
+        const data = await Souq.api("/api/users?q=" + encodeURIComponent(q || ""));
+        const users = (data.users || []).filter((u) => u.id !== (state.me && state.me.id));
+        if (!users.length) {
+          memberList.innerHTML = '<div class="chat-empty">لا يوجد أعضاء مطابقون.</div>';
+          return;
+        }
+        memberList.innerHTML = users
+          .map(
+            (u) => `
+            <button class="member-item" type="button" data-id="${Souq.esc(u.id)}">
+              ${Souq.avatarHTML(u, 38)}
+              <span class="member-info">
+                <span class="member-name">${Souq.esc(u.name)} ${Souq.verifiedHTML(u)}</span>
+                <span class="member-sub">@${Souq.esc(u.username)} · ${u.productCount || 0} منتج</span>
+              </span>
+              <span class="member-go">➤</span>
+            </button>`
+          )
+          .join("");
+        memberList.querySelectorAll(".member-item").forEach((item) => {
+          item.addEventListener("click", () => {
+            dialog.close();
+            openThread(item.dataset.id);
+          });
+        });
+      } catch (err) {
+        memberList.innerHTML = '<div class="chat-empty">تعذّر تحميل الأعضاء.</div>';
+      }
+    }
+
+    let memberDebounce;
+    memberSearch.addEventListener("input", () => {
+      clearTimeout(memberDebounce);
+      memberDebounce = setTimeout(() => loadMembers(memberSearch.value.trim()), 300);
+    });
+
+    // ---------- البداية ----------
+    (async function init() {
+      state.me = await Souq.requireUser("messages.html" + location.search);
+      if (!state.me) return;
+      await Souq.renderHeader("messages");
+      await loadConversations();
+
+      if (initialTo) {
+        let prefill = null;
+        if (initialProduct) {
+          try {
+            const data = await Souq.api("/api/products/" + encodeURIComponent(initialProduct));
+            prefill = `مرحباً، أنا مهتم بمنتج «${data.product.title}». هل ما زال متوفراً؟`;
+          } catch {}
+        }
+        await openThread(initialTo, { prefill });
+      } else if (state.conversations.length && window.innerWidth > 820) {
+        openThread(state.conversations[0].peer.id);
+      }
+      startPolling();
+    })();
+  </script>
+</body>
+</html>

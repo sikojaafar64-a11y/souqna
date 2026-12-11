@@ -1,0 +1,236 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>طلباتي — سوقنا</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css?v=4">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%9B%8D%EF%B8%8F%3C/text%3E%3C/svg%3E">
+</head>
+<body data-page="orders">
+  <header id="site-header" class="site-header"></header>
+
+  <main class="container">
+    <div class="orders-wrap">
+      <div class="page-head">
+        <div>
+          <h1>الطلبات</h1>
+          <p>تابع طلبات الشراء التي أرسلتها، أو الطلبات الواردة على منتجاتك.</p>
+        </div>
+        <div class="seg-tabs" role="tablist" aria-label="نوع الطلبات">
+          <button class="seg-tab active" type="button" data-role="buyer" role="tab" aria-selected="true">🛒 طلباتي</button>
+          <button class="seg-tab" type="button" data-role="seller" role="tab" aria-selected="false">📥 طلبات واردة</button>
+        </div>
+      </div>
+
+      <div id="orders-list">
+        <div class="loading-row"><span class="spinner"></span> جاري تحميل الطلبات...</div>
+      </div>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="footer-inner container">
+      <span>🛍️ سوقنا — منظمة مجتمعية · جميع الحقوق محفوظة 2026</span>
+      <a href="index.html">تصفّح السوق</a>
+    </div>
+  </footer>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.58.0/dist/umd/supabase.js"></script>
+  <script src="config.js?v=4"></script>
+  <script src="app.js?v=4"></script>
+  <script>
+    const listEl = document.getElementById("orders-list");
+    const isNew = new URLSearchParams(location.search).get("new") === "1";
+    const state = { me: null, role: "buyer", orders: [], busy: false };
+
+    function dateText(ts) {
+      return new Date(ts).toLocaleDateString("ar", {
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+      });
+    }
+
+    function thumbHTML(product) {
+      if (product.image) {
+        return `<div class="order-thumb"><img src="${Souq.esc(product.image)}" alt=""></div>`;
+      }
+      return `<div class="order-thumb" aria-hidden="true">${Souq.esc(product.emoji || "📦")}</div>`;
+    }
+
+    function actionButtons(order) {
+      const buttons = [];
+      if (state.role === "seller") {
+        if (order.status === "pending") {
+          buttons.push(
+            `<button class="btn btn-success btn-sm" data-action="confirmed" data-id="${order.id}">✓ تأكيد الطلب</button>`
+          );
+        }
+        if (order.status === "confirmed") {
+          buttons.push(
+            `<button class="btn btn-success btn-sm" data-action="completed" data-id="${order.id}">✓ تم التسليم</button>`
+          );
+        }
+        if (order.status === "pending" || order.status === "confirmed") {
+          buttons.push(
+            `<button class="btn btn-ghost btn-sm" data-action="cancelled" data-id="${order.id}">إلغاء</button>`
+          );
+        }
+      } else {
+        if (order.status === "pending" || order.status === "confirmed") {
+          buttons.push(
+            `<button class="btn btn-ghost btn-sm" data-action="cancelled" data-id="${order.id}">إلغاء الطلب</button>`
+          );
+        }
+        buttons.push(
+          `<a class="btn btn-ghost btn-sm" href="messages.html?to=${encodeURIComponent(
+            order.seller ? order.seller.id : ""
+          )}">💬 مراسلة البائع</a>`
+        );
+      }
+      return buttons.length
+        ? `<div class="order-actions">${buttons.join("")}</div>`
+        : "";
+    }
+
+    function renderOrders() {
+      if (!state.orders.length) {
+        listEl.innerHTML = `
+          <div class="empty">
+            <span class="empty-icon">${state.role === "seller" ? "📥" : "🛒"}</span>
+            <p>${
+              state.role === "seller"
+                ? "لا توجد طلبات واردة على منتجاتك بعد."
+                : "لم ترسل أي طلب شراء بعد."
+            }</p>
+            <p>${
+              state.role === "seller"
+                ? "عندما يطلب أحد منتجاتك ستظهر هنا."
+                : "تصفّح السوق واطلب ما يعجبك."
+            }</p>
+            <div style="margin-top:14px">
+              <a class="btn btn-primary" href="index.html">تصفّح المنتجات</a>
+            </div>
+          </div>`;
+        return;
+      }
+
+      listEl.innerHTML = state.orders
+        .map((order) => {
+          const other = state.role === "seller" ? order.buyer : order.seller;
+          const otherLabel = state.role === "seller" ? "المشتري" : "البائع";
+          return `
+            <article class="order-card">
+              <div class="order-top">
+                <div class="order-product">
+                  ${thumbHTML(order.product)}
+                  <div>
+                    <div class="order-title">${
+                      order.product.id
+                        ? `<a href="product.html?id=${encodeURIComponent(
+                            order.product.id
+                          )}">${Souq.esc(order.product.title)}</a>`
+                        : Souq.esc(order.product.title)
+                    }</div>
+                    <div class="order-sub">
+                      الكمية: ${order.quantity} · ${Souq.money(order.total)} · ${Souq.timeAgo(
+                        order.createdAt
+                      )}
+                    </div>
+                  </div>
+                </div>
+                ${Souq.orderStatusHTML(order.status)}
+              </div>
+              <div class="order-grid">
+                <span>${otherLabel}: <b>${Souq.esc(other ? other.name : "عضو محذوف")}</b></span>
+                <span>تاريخ الطلب: <b>${dateText(order.createdAt)}</b></span>
+                <span>العنوان: <b>${Souq.esc(order.address)}</b></span>
+                <span>الهاتف: <b dir="ltr">${Souq.esc(order.phone)}</b></span>
+                ${
+                  order.note
+                    ? `<span style="grid-column:1/-1">ملاحظة: <b>${Souq.esc(
+                        order.note
+                      )}</b></span>`
+                    : ""
+                }
+              </div>
+              ${actionButtons(order)}
+            </article>`;
+        })
+        .join("");
+
+      listEl.querySelectorAll("[data-action]").forEach((btn) => {
+        btn.addEventListener("click", () => updateStatus(btn.dataset.id, btn.dataset.action));
+      });
+    }
+
+    async function loadOrders() {
+      listEl.innerHTML =
+        '<div class="loading-row"><span class="spinner"></span> جاري تحميل الطلبات...</div>';
+      try {
+        const data = await Souq.api("/api/orders?role=" + state.role);
+        state.orders = data.orders || [];
+        renderOrders();
+      } catch (err) {
+        listEl.innerHTML = `<div class="empty"><span class="empty-icon">⚠️</span><p>${Souq.esc(
+          err.message
+        )}</p></div>`;
+      }
+    }
+
+    async function updateStatus(orderId, status) {
+      if (state.busy) return;
+      if (status !== "confirmed") {
+        const text =
+          status === "cancelled"
+            ? "هل تريد إلغاء هذا الطلب؟"
+            : "تأكيد أن الطلب تم تسليمه؟";
+        if (!confirm(text)) return;
+      }
+      state.busy = true;
+      try {
+        await Souq.api("/api/orders/" + encodeURIComponent(orderId), {
+          method: "PATCH",
+          body: { status },
+        });
+        Souq.toast(
+          status === "confirmed"
+            ? "تم تأكيد الطلب"
+            : status === "completed"
+            ? "تم إكمال الطلب 🎉"
+            : "تم إلغاء الطلب"
+        );
+        await loadOrders();
+      } catch (err) {
+        Souq.toast(err.message, "error");
+      } finally {
+        state.busy = false;
+      }
+    }
+
+    document.querySelectorAll(".seg-tab").forEach((tab) => {
+      tab.addEventListener("click", () => {
+        if (state.role === tab.dataset.role) return;
+        state.role = tab.dataset.role;
+        document.querySelectorAll(".seg-tab").forEach((t) => {
+          t.classList.toggle("active", t === tab);
+          t.setAttribute("aria-selected", String(t === tab));
+        });
+        loadOrders();
+      });
+    });
+
+    (async function init() {
+      state.me = await Souq.requireUser("orders.html");
+      if (!state.me) return;
+      await Souq.renderHeader("orders");
+      await loadOrders();
+      if (isNew) Souq.toast("تم إرسال طلبك بنجاح — بانتظار تأكيد البائع");
+    })();
+  </script>
+</body>
+</html>

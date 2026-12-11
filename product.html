@@ -1,0 +1,457 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>تفاصيل المنتج — سوقنا</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css?v=4">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%9B%8D%EF%B8%8F%3C/text%3E%3C/svg%3E">
+</head>
+<body data-page="home">
+  <header id="site-header" class="site-header"></header>
+
+  <main class="container">
+    <a class="back-link" href="index.html">→ العودة إلى المنتجات</a>
+    <div id="detail-root">
+      <div class="loading-row"><span class="spinner"></span> جاري تحميل المنتج...</div>
+    </div>
+
+    <section id="reviews-section" class="reviews-section" hidden>
+      <div class="reviews-head">
+        <h2>التقييمات</h2>
+        <div class="rating-summary" id="rating-summary"></div>
+      </div>
+      <div class="review-layout">
+        <div class="review-list" id="review-list"></div>
+        <div id="review-form-wrap"></div>
+      </div>
+    </section>
+
+    <section id="seller-products" hidden>
+      <div class="section-head" style="margin-top:38px">
+        <h2 id="seller-products-title">منتجات أخرى من نفس البائع</h2>
+      </div>
+      <div class="product-grid" id="seller-products-grid"></div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="footer-inner container">
+      <span>🛍️ سوقنا — منظمة مجتمعية · جميع الحقوق محفوظة 2026</span>
+      <a href="auth.html?mode=signup">انضم إلينا</a>
+    </div>
+  </footer>
+
+  <dialog class="modal" id="order-dialog">
+    <div class="modal-head">
+      <h3>🛒 طلب شراء</h3>
+      <button class="icon-btn" id="order-close" type="button" aria-label="إغلاق">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="form-error" id="order-error" role="alert"></div>
+      <form id="order-form" novalidate>
+        <div class="order-summary">
+          <span>الإجمالي</span>
+          <b id="order-total">0 د.ع</b>
+        </div>
+        <div class="form-row">
+          <div class="field">
+            <label for="order-qty">الكمية</label>
+            <input class="input" id="order-qty" type="number" min="1" max="99" step="1" value="1" required>
+          </div>
+          <div class="field">
+            <label for="order-phone">رقم الهاتف</label>
+            <input class="input" id="order-phone" type="tel" placeholder="07xxxxxxxxx" required>
+          </div>
+        </div>
+        <div class="field">
+          <label for="order-address">عنوان التوصيل</label>
+          <textarea class="input" id="order-address" rows="2" maxlength="300" placeholder="المدينة، المنطقة، أقرب نقطة دالة..." required></textarea>
+        </div>
+        <div class="field">
+          <label for="order-note">ملاحظة للبائع <span class="hint" style="font-weight:500">(اختياري)</span></label>
+          <textarea class="input" id="order-note" rows="2" maxlength="500" placeholder="أي تفاصيل إضافية عن الطلب..."></textarea>
+        </div>
+        <button class="btn btn-primary btn-block" type="submit" id="order-submit">إرسال الطلب</button>
+      </form>
+    </div>
+  </dialog>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.58.0/dist/umd/supabase.js"></script>
+  <script src="config.js?v=4"></script>
+  <script src="app.js?v=4"></script>
+  <script>
+    const root = document.getElementById("detail-root");
+    const reviewsSection = document.getElementById("reviews-section");
+    const reviewList = document.getElementById("review-list");
+    const reviewFormWrap = document.getElementById("review-form-wrap");
+    const ratingSummary = document.getElementById("rating-summary");
+    const orderDialog = document.getElementById("order-dialog");
+    const orderForm = document.getElementById("order-form");
+    const orderError = document.getElementById("order-error");
+
+    const id = new URLSearchParams(location.search).get("id");
+    const state = { me: null, product: null, reviews: [], myReviewId: null, ratingPick: 0 };
+
+    function notFound(message) {
+      root.innerHTML = `
+        <div class="empty" style="margin-top:26px">
+          <span class="empty-icon">🧐</span>
+          <p>${Souq.esc(message || "المنتج غير موجود.")}</p>
+          <p><a href="index.html" style="color:var(--primary);font-weight:800">تصفّح المنتجات الأخرى</a></p>
+        </div>`;
+    }
+
+    function showOrderError(message) {
+      orderError.textContent = message;
+      orderError.classList.remove("show");
+      void orderError.offsetWidth;
+      orderError.classList.add("show");
+    }
+
+    function ratingMarkup(rating) {
+      return `${Souq.starsHTML(rating.avg)} <b>${rating.avg || 0}</b> <span>(${rating.count} تقييم)</span>`;
+    }
+
+    function updateRating(rating) {
+      const el = document.getElementById("detail-rating");
+      if (el) {
+        el.innerHTML = rating.count
+          ? `${Souq.starsHTML(rating.avg)} <b>${rating.avg}</b> <span>(${rating.count} تقييم)</span>`
+          : '<span style="color:var(--muted)">لا توجد تقييمات بعد</span>';
+      }
+      if (rating.count) {
+        ratingSummary.innerHTML = `
+          <span class="rating-big">${rating.avg}</span>
+          <div>
+            <div class="stars" style="font-size:15px">${Souq.starsHTML(rating.avg)}</div>
+            <div class="rating-count">${rating.count} تقييم من الأعضاء</div>
+          </div>`;
+      } else {
+        ratingSummary.innerHTML =
+          '<span class="rating-count">لا توجد تقييمات بعد — كن أول من يقيّم هذا المنتج.</span>';
+      }
+    }
+
+    async function loadReviews() {
+      try {
+        const data = await Souq.api(
+          "/api/products/" + encodeURIComponent(id) + "/reviews"
+        );
+        state.reviews = data.reviews || [];
+        state.myReviewId = data.myReviewId;
+        state.canReview = data.canReview;
+
+        updateRating(data.rating || { avg: 0, count: 0 });
+        reviewsSection.hidden = false;
+
+        if (!state.reviews.length) {
+          reviewList.innerHTML =
+            '<div class="login-note">لا توجد تقييمات بعد. تقييمك يساعد بقية الأعضاء على الاختيار.</div>';
+        } else {
+          reviewList.innerHTML = state.reviews
+            .map((review) => {
+              const canDelete =
+                state.me &&
+                (review.user.id === state.me.id || state.me.isAdmin);
+              return `
+                <div class="review-item" data-review="${Souq.esc(review.id)}">
+                  ${Souq.avatarHTML(review.user, 34)}
+                  <div class="review-main">
+                    <div class="review-head">
+                      <span class="review-name">${Souq.esc(review.user ? review.user.name : "عضو")}</span>
+                      ${Souq.starsHTML(review.rating)}
+                      <span class="review-date">${Souq.timeAgo(review.updatedAt || review.createdAt)}</span>
+                      ${canDelete ? '<button class="review-del" type="button" title="حذف التقييم">🗑 حذف</button>' : ""}
+                    </div>
+                    <div class="review-comment">${Souq.esc(review.comment || "بدون تعليق")}</div>
+                  </div>
+                </div>`;
+            })
+            .join("");
+
+          reviewList.querySelectorAll(".review-del").forEach((btn) => {
+            btn.addEventListener("click", async () => {
+              const item = btn.closest("[data-review]");
+              if (!confirm("هل تريد حذف هذا التقييم؟")) return;
+              try {
+                await Souq.api("/api/reviews/" + encodeURIComponent(item.dataset.review), {
+                  method: "DELETE",
+                });
+                Souq.toast("تم حذف التقييم");
+                loadReviews();
+              } catch (err) {
+                Souq.toast(err.message, "error");
+              }
+            });
+          });
+        }
+
+        renderReviewForm();
+      } catch {}
+    }
+
+    function renderReviewForm() {
+      if (!state.me) {
+        reviewFormWrap.innerHTML = `
+          <div class="login-note">
+            <strong>شارك تجربتك</strong><br>
+            سجّل الدخول لتتمكن من تقييم المنتج.
+            <div style="margin-top:10px">
+              <a class="btn btn-primary btn-sm" href="auth.html?next=${encodeURIComponent(
+                "product.html?id=" + id
+              )}">تسجيل الدخول</a>
+            </div>
+          </div>`;
+        return;
+      }
+      if (state.product && state.product.seller.id === state.me.id) {
+        reviewFormWrap.innerHTML =
+          '<div class="login-note">هذا منتجك — لا يمكنك تقييمه، لكن يمكنك متابعة تقييمات الأعضاء.</div>';
+        return;
+      }
+
+      const mine = state.reviews.find((r) => r.id === state.myReviewId);
+      state.ratingPick = mine ? mine.rating : 0;
+
+      reviewFormWrap.innerHTML = `
+        <form class="review-form" id="review-form">
+          <h3>${mine ? "تحديث تقييمك" : "قيّم هذا المنتج"}</h3>
+          <div class="star-input" id="star-input" role="radiogroup" aria-label="عدد النجوم">
+            ${[1, 2, 3, 4, 5]
+              .map(
+                (n) =>
+                  `<button class="star-btn${
+                    n <= state.ratingPick ? " on" : ""
+                  }" type="button" data-star="${n}" aria-label="${n} نجوم">★</button>`
+              )
+              .join("")}
+          </div>
+          <div class="field" style="margin-bottom:12px">
+            <textarea class="input" id="review-comment" maxlength="500" rows="3"
+              placeholder="اكتب رأيك في المنتج (اختياري)...">${Souq.esc(mine ? mine.comment : "")}</textarea>
+          </div>
+          <button class="btn btn-primary btn-block" type="submit">${mine ? "تحديث التقييم" : "إرسال التقييم"}</button>
+        </form>`;
+
+      const starInput = document.getElementById("star-input");
+      starInput.querySelectorAll(".star-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          state.ratingPick = Number(btn.dataset.star);
+          starInput.querySelectorAll(".star-btn").forEach((b) => {
+            b.classList.toggle("on", Number(b.dataset.star) <= state.ratingPick);
+          });
+        });
+      });
+
+      document.getElementById("review-form").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        if (!state.ratingPick) return Souq.toast("اختر عدد النجوم أولاً", "error");
+        const comment = document.getElementById("review-comment").value.trim();
+        const submit = e.target.querySelector("button[type=submit]");
+        submit.disabled = true;
+        try {
+          await Souq.api(
+            "/api/products/" + encodeURIComponent(id) + "/reviews",
+            { body: { rating: state.ratingPick, comment } }
+          );
+          Souq.toast(mine ? "تم تحديث تقييمك" : "شكراً على تقييمك!");
+          loadReviews();
+        } catch (err) {
+          Souq.toast(err.message, "error");
+          submit.disabled = false;
+        }
+      });
+    }
+
+    function openOrderDialog() {
+      if (!state.me) {
+        location.href =
+          "auth.html?next=" + encodeURIComponent("product.html?id=" + id);
+        return;
+      }
+      orderError.classList.remove("show");
+      document.getElementById("order-qty").value = "1";
+      updateOrderTotal();
+      orderDialog.showModal();
+    }
+
+    function updateOrderTotal() {
+      const qty = Math.max(
+        1,
+        Math.min(99, Number(document.getElementById("order-qty").value) || 1)
+      );
+      document.getElementById("order-total").textContent = Souq.money(
+        (state.product ? state.product.price : 0) * qty
+      );
+    }
+
+    orderForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      orderError.classList.remove("show");
+      const quantity = Number(document.getElementById("order-qty").value);
+      const address = document.getElementById("order-address").value.trim();
+      const phone = document.getElementById("order-phone").value.trim();
+      const note = document.getElementById("order-note").value.trim();
+
+      if (!Number.isInteger(quantity) || quantity < 1 || quantity > 99)
+        return showOrderError("الكمية يجب أن تكون بين 1 و 99");
+      if (address.length < 5) return showOrderError("اكتب عنوان التوصيل بشكل أوضح");
+      if (phone.length < 5) return showOrderError("أدخل رقم هاتف صحيحاً");
+
+      const btn = document.getElementById("order-submit");
+      btn.disabled = true;
+      btn.textContent = "جارٍ إرسال الطلب...";
+      try {
+        await Souq.api("/api/orders", {
+          body: { productId: id, quantity, address, phone, note },
+        });
+        location.href = "orders.html?new=1";
+      } catch (err) {
+        showOrderError(err.message);
+        btn.disabled = false;
+        btn.textContent = "إرسال الطلب";
+      }
+    });
+
+    document.getElementById("order-qty").addEventListener("input", updateOrderTotal);
+    document.getElementById("order-close").addEventListener("click", () => orderDialog.close());
+    orderDialog.addEventListener("click", (e) => {
+      if (e.target === orderDialog) orderDialog.close();
+    });
+
+    async function init() {
+      state.me = await Souq.renderHeader("home");
+      if (!id) return notFound("لم يتم تحديد منتج.");
+
+      let product;
+      try {
+        const data = await Souq.api("/api/products/" + encodeURIComponent(id));
+        product = data.product;
+        state.product = product;
+      } catch (err) {
+        return notFound(err.message);
+      }
+
+      const seller = product.seller || {};
+      const isOwner = state.me && seller.id === state.me.id;
+      const canDelete = state.me && (isOwner || state.me.isAdmin);
+      const posted = new Date(product.createdAt).toLocaleDateString("ar", {
+        day: "numeric",
+        month: "long",
+        year: "numeric",
+      });
+
+      document.title = product.title + " — سوقنا";
+
+      const media = product.image
+        ? `<img class="detail-img" src="${Souq.esc(product.image)}" alt="${Souq.esc(product.title)}">`
+        : `<span aria-hidden="true">${Souq.esc(product.emoji || "📦")}</span>`;
+
+      root.innerHTML = `
+        <article class="product-detail">
+          <div class="detail-tile ${Souq.catClass(product.category)}${product.image ? " has-image" : ""}">
+            ${media}
+            <span class="cat-tag">${Souq.esc(product.category)}</span>
+          </div>
+          <div class="detail-info">
+            <div class="detail-meta">
+              <span>🕒 نُشر في ${Souq.esc(posted)}</span>
+              <span>🛍️ معروض للبيع</span>
+            </div>
+            <h1 class="detail-title">${Souq.esc(product.title)}</h1>
+            <div class="detail-price">${Souq.money(product.price)}</div>
+            <div class="card-rating" id="detail-rating" style="font-size:12.5px"></div>
+            <p class="detail-desc">${Souq.esc(product.description || "لا يوجد وصف لهذا المنتج.")}</p>
+
+            <div class="seller-card">
+              ${Souq.avatarHTML(seller, 44)}
+              <div class="seller-info">
+                <div class="seller-name">${Souq.esc(seller.name || "عضو")} ${Souq.verifiedHTML(seller)}</div>
+                <div class="seller-bio">${Souq.esc(seller.bio || "@" + (seller.username || ""))}</div>
+              </div>
+            </div>
+
+            <div class="detail-actions">
+              ${
+                isOwner
+                  ? `<span class="btn btn-ghost" style="cursor:default">هذا منتجك — يظهر للجميع الآن</span>
+                     <a class="btn btn-ghost" href="messages.html">الرسائل</a>
+                     <button class="btn btn-danger" id="delete-product" type="button">🗑 حذف المنتج</button>`
+                  : `<button class="btn btn-primary" id="order-btn" type="button">🛒 اطلب الآن</button>
+                     <button class="btn btn-ghost" id="message-btn" type="button">💬 راسل البائع</button>
+                     ${
+                       canDelete
+                         ? '<button class="btn btn-danger" id="delete-product" type="button">🗑 حذف المنتج</button>'
+                         : ""
+                     }`
+              }
+            </div>
+          </div>
+        </article>`;
+
+      updateRating(product.rating || { avg: 0, count: 0 });
+
+      const orderBtn = document.getElementById("order-btn");
+      if (orderBtn) orderBtn.addEventListener("click", openOrderDialog);
+
+      const msgBtn = document.getElementById("message-btn");
+      if (msgBtn) {
+        msgBtn.addEventListener("click", () => {
+          const target =
+            "messages.html?to=" +
+            encodeURIComponent(seller.id) +
+            "&product=" +
+            encodeURIComponent(product.id);
+          if (!state.me) {
+            location.href = "auth.html?next=" + encodeURIComponent(target);
+          } else {
+            location.href = target;
+          }
+        });
+      }
+
+      const deleteBtn = document.getElementById("delete-product");
+      if (deleteBtn) {
+        deleteBtn.addEventListener("click", async () => {
+          if (!confirm("هل أنت متأكد من حذف هذا المنتج نهائياً؟")) return;
+          deleteBtn.disabled = true;
+          try {
+            await Souq.api("/api/products/" + encodeURIComponent(product.id), {
+              method: "DELETE",
+            });
+            location.href = "index.html";
+          } catch (err) {
+            Souq.toast(err.message, "error");
+            deleteBtn.disabled = false;
+          }
+        });
+      }
+
+      loadReviews();
+
+      // منتجات البائع الأخرى
+      if (seller.id) {
+        try {
+          const data = await Souq.api(
+            "/api/products?seller=" + encodeURIComponent(seller.id)
+          );
+          const others = (data.products || []).filter((p) => p.id !== product.id);
+          if (others.length) {
+            document.getElementById("seller-products-title").textContent =
+              `منتجات أخرى من ${seller.name}`;
+            document.getElementById("seller-products-grid").innerHTML =
+              others.slice(0, 4).map(Souq.productCard).join("");
+            document.getElementById("seller-products").hidden = false;
+          }
+        } catch {}
+      }
+    }
+
+    init();
+  </script>
+</body>
+</html>

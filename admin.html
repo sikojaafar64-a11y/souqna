@@ -1,0 +1,395 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>لوحة الإدارة — سوقنا</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css?v=4">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%9B%8D%EF%B8%8F%3C/text%3E%3C/svg%3E">
+</head>
+<body data-page="admin">
+  <header id="site-header" class="site-header"></header>
+
+  <main class="container">
+    <div class="admin-wrap" id="admin-root">
+      <div class="loading-row"><span class="spinner"></span> جاري تحميل لوحة الإدارة...</div>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="footer-inner container">
+      <span>🛍️ سوقنا — منظمة مجتمعية · جميع الحقوق محفوظة 2026</span>
+      <a href="index.html">تصفّح السوق</a>
+    </div>
+  </footer>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.58.0/dist/umd/supabase.js"></script>
+  <script src="config.js?v=4"></script>
+  <script src="app.js?v=4"></script>
+  <script>
+    const root = document.getElementById("admin-root");
+    const state = { me: null, tab: "products", busy: false };
+
+    function dateText(ts) {
+      return new Date(ts).toLocaleDateString("ar", {
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+      });
+    }
+
+    function productThumb(product) {
+      if (product.image) {
+        return `<span class="thumb-sm"><img src="${Souq.esc(product.image)}" alt=""></span>`;
+      }
+      return `<span class="thumb-sm" aria-hidden="true">${Souq.esc(product.emoji || "📦")}</span>`;
+    }
+
+    function shell(stats) {
+      root.innerHTML = `
+        <div class="page-head">
+          <div>
+            <h1>لوحة إدارة المنظمة</h1>
+            <p>إدارة المنتجات والأعضاء والطلبات والتقييمات من مكان واحد.</p>
+          </div>
+          <a class="btn btn-primary" href="sell.html">＋ إضافة منتج</a>
+        </div>
+
+        <div class="stats-grid" id="stats-grid"></div>
+
+        <div class="panel">
+          <div class="panel-tabs" role="tablist" aria-label="أقسام الإدارة">
+            <button class="panel-tab active" type="button" data-tab="products" role="tab">📦 المنتجات</button>
+            <button class="panel-tab" type="button" data-tab="users" role="tab">👥 الأعضاء</button>
+            <button class="panel-tab" type="button" data-tab="orders" role="tab">🧾 الطلبات</button>
+            <button class="panel-tab" type="button" data-tab="reviews" role="tab">⭐ التقييمات</button>
+          </div>
+          <div class="table-wrap" id="tab-body"></div>
+        </div>`;
+
+      renderStats(stats);
+      document.querySelectorAll(".panel-tab").forEach((tab) => {
+        tab.addEventListener("click", () => {
+          if (state.tab === tab.dataset.tab) return;
+          state.tab = tab.dataset.tab;
+          document.querySelectorAll(".panel-tab").forEach((t) => {
+            t.classList.toggle("active", t === tab);
+          });
+          loadTab();
+        });
+      });
+    }
+
+    function renderStats(stats) {
+      const cards = [
+        { label: "الأعضاء", value: stats.users, icon: "👥" },
+        { label: "المنتجات", value: stats.products, icon: "📦" },
+        {
+          label: "الطلبات",
+          value: stats.orders,
+          icon: "🧾",
+          sub: stats.pendingOrders ? `${stats.pendingOrders} قيد الانتظار` : "",
+        },
+        {
+          label: "الإيرادات المكتملة",
+          value: Souq.money(stats.revenue),
+          icon: "💰",
+        },
+        { label: "التقييمات", value: stats.reviews, icon: "⭐" },
+        { label: "الرسائل", value: stats.messages, icon: "💬" },
+      ];
+      document.getElementById("stats-grid").innerHTML = cards
+        .map(
+          (card) => `
+          <div class="stat-card">
+            <div class="stat-label">${card.icon} ${card.label}</div>
+            <div class="stat-value">${typeof card.value === "number" ? Souq.esc(String(card.value)) : card.value}</div>
+            ${card.sub ? `<div class="stat-label" style="margin-top:2px">${Souq.esc(card.sub)}</div>` : ""}
+          </div>`
+        )
+        .join("");
+    }
+
+    async function loadStats() {
+      try {
+        const data = await Souq.api("/api/admin/stats");
+        renderStats(data.stats);
+      } catch {}
+    }
+
+    function table(headers, rows, emptyText) {
+      return `
+        <table class="data">
+          <thead><tr>${headers.map((h) => `<th>${h}</th>`).join("")}</tr></thead>
+          <tbody>${
+            rows.length
+              ? rows.join("")
+              : `<tr><td class="empty-row" colspan="${headers.length}">${emptyText}</td></tr>`
+          }</tbody>
+        </table>`;
+    }
+
+    async function loadTab() {
+      const body = document.getElementById("tab-body");
+      body.innerHTML =
+        '<div class="loading-row"><span class="spinner"></span> جاري التحميل...</div>';
+      try {
+        if (state.tab === "products") {
+          const data = await Souq.api("/api/products");
+          body.innerHTML = table(
+            ["المنتج", "السعر", "البائع", "التقييم", "التاريخ", "إجراء"],
+            (data.products || []).map(
+              (p) => `
+              <tr>
+                <td>
+                  <div class="cell-main">
+                    ${productThumb(p)}
+                    <div>
+                      <div class="cell-title"><a href="product.html?id=${encodeURIComponent(
+                        p.id
+                      )}">${Souq.esc(p.title)}</a></div>
+                      <div class="cell-sub">${Souq.esc(p.category)}</div>
+                    </div>
+                  </div>
+                </td>
+                <td>${Souq.money(p.price)}</td>
+                <td>${Souq.esc(p.seller ? p.seller.name : "—")}</td>
+                <td>${
+                  p.rating && p.rating.count
+                    ? `<span class="stars">★</span> ${p.rating.avg} <span class="cell-sub">(${p.rating.count})</span>`
+                    : '<span class="cell-sub">—</span>'
+                }</td>
+                <td class="cell-sub">${dateText(p.createdAt)}</td>
+                <td><button class="icon-action danger" data-del-product="${p.id}">حذف</button></td>
+              </tr>`
+            ),
+            "لا توجد منتجات بعد."
+          );
+          body.querySelectorAll("[data-del-product]").forEach((btn) => {
+            btn.addEventListener("click", () =>
+              deleteProduct(btn.dataset.delProduct)
+            );
+          });
+        } else if (state.tab === "users") {
+          const data = await Souq.api("/api/admin/users");
+          body.innerHTML = table(
+            ["العضو", "اسم المستخدم", "الدور", "المنتجات", "المبيعات", "مشتريات", "انضم", "إجراء"],
+            (data.users || []).map(
+              (u) => `
+              <tr>
+                <td>
+                  <div class="cell-main">
+                    ${Souq.avatarHTML(u, 32)}
+                    <span class="cell-title">${Souq.esc(u.name)} ${Souq.verifiedHTML(u)}</span>
+                  </div>
+                </td>
+                <td class="cell-sub" dir="ltr">@${Souq.esc(u.username)}</td>
+                <td>${
+                  u.isAdmin
+                    ? '<span class="status-badge st-confirmed">مدير</span>'
+                    : '<span class="cell-sub">عضو</span>'
+                }</td>
+                <td>${u.productCount}</td>
+                <td>${u.salesCount}</td>
+                <td>${u.ordersCount}</td>
+                <td class="cell-sub">${dateText(u.createdAt)}</td>
+                <td>${
+                  u.isAdmin || u.id === data.me
+                    ? '<button class="icon-action" disabled title="لا يمكن حذف حساب مدير">حذف</button>'
+                    : `<button class="icon-action danger" data-del-user="${u.id}">حذف</button>`
+                }</td>
+              </tr>`
+            ),
+            "لا يوجد أعضاء بعد."
+          );
+          body.querySelectorAll("[data-del-user]").forEach((btn) => {
+            btn.addEventListener("click", () => deleteUser(btn.dataset.delUser));
+          });
+        } else if (state.tab === "orders") {
+          const data = await Souq.api("/api/orders?role=all");
+          body.innerHTML = table(
+            ["المنتج", "المشتري", "البائع", "الإجمالي", "الحالة", "التاريخ", "إجراء"],
+            (data.orders || []).map(
+              (o) => `
+              <tr>
+                <td>
+                  <div class="cell-main">
+                    ${productThumb(o.product)}
+                    <div>
+                      <div class="cell-title">${Souq.esc(o.product.title)}</div>
+                      <div class="cell-sub">الكمية: ${o.quantity}</div>
+                    </div>
+                  </div>
+                </td>
+                <td>${Souq.esc(o.buyer ? o.buyer.name : "—")}</td>
+                <td>${Souq.esc(o.seller ? o.seller.name : "—")}</td>
+                <td>${Souq.money(o.total)}</td>
+                <td>${Souq.orderStatusHTML(o.status)}</td>
+                <td class="cell-sub">${dateText(o.createdAt)}</td>
+                <td>
+                  <div style="display:flex;gap:5px;flex-wrap:wrap">
+                    ${
+                      o.status === "pending"
+                        ? `<button class="icon-action" data-order="${o.id}" data-status="confirmed">تأكيد</button>`
+                        : ""
+                    }
+                    ${
+                      o.status === "confirmed"
+                        ? `<button class="icon-action" data-order="${o.id}" data-status="completed">إكمال</button>`
+                        : ""
+                    }
+                    ${
+                      o.status === "pending" || o.status === "confirmed"
+                        ? `<button class="icon-action danger" data-order="${o.id}" data-status="cancelled">إلغاء</button>`
+                        : '<span class="cell-sub">—</span>'
+                    }
+                  </div>
+                </td>
+              </tr>`
+            ),
+            "لا توجد طلبات بعد."
+          );
+          body.querySelectorAll("[data-order]").forEach((btn) => {
+            btn.addEventListener("click", () =>
+              updateOrder(btn.dataset.order, btn.dataset.status)
+            );
+          });
+        } else {
+          const data = await Souq.api("/api/admin/reviews");
+          body.innerHTML = table(
+            ["المنتج", "العضو", "التقييم", "التعليق", "التاريخ", "إجراء"],
+            (data.reviews || []).map(
+              (r) => `
+              <tr>
+                <td class="cell-title">${
+                  r.product.id
+                    ? `<a href="product.html?id=${encodeURIComponent(
+                        r.product.id
+                      )}">${Souq.esc(r.product.title)}</a>`
+                    : Souq.esc(r.product.title)
+                }</td>
+                <td>${Souq.esc(r.user ? r.user.name : "عضو محذوف")}</td>
+                <td><span class="stars">${"★".repeat(r.rating)}</span></td>
+                <td class="cell-sub" style="max-width:260px">${Souq.esc(
+                  r.comment || "بدون تعليق"
+                )}</td>
+                <td class="cell-sub">${dateText(r.createdAt)}</td>
+                <td><button class="icon-action danger" data-del-review="${r.id}">حذف</button></td>
+              </tr>`
+            ),
+            "لا توجد تقييمات بعد."
+          );
+          body.querySelectorAll("[data-del-review]").forEach((btn) => {
+            btn.addEventListener("click", () =>
+              deleteReview(btn.dataset.delReview)
+            );
+          });
+        }
+      } catch (err) {
+        body.innerHTML = `<div class="empty-row">${Souq.esc(err.message)}</div>`;
+      }
+    }
+
+    async function refresh() {
+      await loadStats();
+      await loadTab();
+    }
+
+    async function deleteProduct(id) {
+      if (state.busy || !confirm("حذف هذا المنتج نهائياً مع صورته وتقييماته؟")) return;
+      state.busy = true;
+      try {
+        await Souq.api("/api/products/" + encodeURIComponent(id), { method: "DELETE" });
+        Souq.toast("تم حذف المنتج");
+        await refresh();
+      } catch (err) {
+        Souq.toast(err.message, "error");
+      } finally {
+        state.busy = false;
+      }
+    }
+
+    async function deleteUser(id) {
+      if (
+        state.busy ||
+        !confirm("حذف هذا العضو وكل منتجاته وطلباته ورسائله نهائياً؟")
+      )
+        return;
+      state.busy = true;
+      try {
+        await Souq.api("/api/admin/users/" + encodeURIComponent(id), {
+          method: "DELETE",
+        });
+        Souq.toast("تم حذف العضو");
+        await refresh();
+      } catch (err) {
+        Souq.toast(err.message, "error");
+      } finally {
+        state.busy = false;
+      }
+    }
+
+    async function deleteReview(id) {
+      if (state.busy || !confirm("حذف هذا التقييم؟")) return;
+      state.busy = true;
+      try {
+        await Souq.api("/api/reviews/" + encodeURIComponent(id), { method: "DELETE" });
+        Souq.toast("تم حذف التقييم");
+        await refresh();
+      } catch (err) {
+        Souq.toast(err.message, "error");
+      } finally {
+        state.busy = false;
+      }
+    }
+
+    async function updateOrder(id, status) {
+      if (state.busy) return;
+      if (status === "cancelled" && !confirm("إلغاء هذا الطلب؟")) return;
+      state.busy = true;
+      try {
+        await Souq.api("/api/orders/" + encodeURIComponent(id), {
+          method: "PATCH",
+          body: { status },
+        });
+        Souq.toast("تم تحديث حالة الطلب");
+        await refresh();
+      } catch (err) {
+        Souq.toast(err.message, "error");
+      } finally {
+        state.busy = false;
+      }
+    }
+
+    (async function init() {
+      state.me = await Souq.requireUser("admin.html");
+      if (!state.me) return;
+      await Souq.renderHeader("admin");
+
+      if (!state.me.isAdmin) {
+        root.innerHTML = `
+          <div class="empty" style="margin-top:26px">
+            <span class="empty-icon">🔒</span>
+            <p>هذه الصفحة مخصّصة لمدير المنظمة فقط.</p>
+            <p>أول حساب يسجّل في الموقع يصبح مديراً تلقائياً.</p>
+            <div style="margin-top:14px"><a class="btn btn-primary" href="index.html">العودة للرئيسية</a></div>
+          </div>`;
+        return;
+      }
+
+      try {
+        const data = await Souq.api("/api/admin/stats");
+        shell(data.stats);
+        await loadTab();
+      } catch (err) {
+        root.innerHTML = `<div class="empty" style="margin-top:26px"><span class="empty-icon">⚠️</span><p>${Souq.esc(
+          err.message
+        )}</p></div>`;
+      }
+    })();
+  </script>
+</body>
+</html>

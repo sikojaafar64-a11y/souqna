@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>سوقنا — منتجات المنظمة والأعضاء</title>
+  <meta name="description" content="سوقنا: منصة منظمة لعرض المنتجات للبيع والمراسلة المباشرة بين الأعضاء. سجّل حساباً جديداً باسم مستخدم وكلمة سر.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css?v=4">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%9B%8D%EF%B8%8F%3C/text%3E%3C/svg%3E">
+</head>
+<body data-page="home">
+  <header id="site-header" class="site-header"></header>
+
+  <main class="container">
+    <section class="admin-banner" id="admin-banner" hidden>
+      <div class="admin-banner-text">
+        <strong>⚙️ أنت مدير المنظمة</strong>
+        <span>لديك صلاحية إدارة المنتجات والأعضاء والطلبات والتقييمات.</span>
+      </div>
+      <div class="admin-banner-actions">
+        <a class="btn btn-primary btn-sm" href="admin.html">فتح لوحة الإدارة</a>
+        <a class="btn btn-ghost btn-sm" href="sell.html">إضافة منتج</a>
+      </div>
+    </section>
+
+    <section class="hero">
+      <span class="hero-tag">✨ سوق المنظمة والمجتمع</span>
+      <h1>منتجات من مجتمعنا، <em>وتواصل مباشر</em> مع البائع</h1>
+      <p>
+        تصفّح منتجات المنظمة والأعضاء، ابحث عمّا تحتاجه، وراسل البائع مباشرة
+        عبر حسابك — كل شيء في مكان واحد.
+      </p>
+      <form class="search-bar" id="search-form" role="search">
+        <span class="search-icon" aria-hidden="true">🔍</span>
+        <input id="search-input" type="search" placeholder="ابحث عن منتج أو تصنيف..." aria-label="بحث في المنتجات" autocomplete="off">
+        <button class="btn btn-primary" type="submit">بحث</button>
+      </form>
+    </section>
+
+    <div class="chips" id="chips" role="tablist" aria-label="تصنيفات المنتجات"></div>
+
+    <div class="section-head">
+      <h2>أحدث المنتجات</h2>
+      <span class="count" id="result-count"></span>
+    </div>
+
+    <div class="product-grid" id="product-grid" aria-live="polite">
+      <div class="loading-row"><span class="spinner"></span> جاري تحميل المنتجات...</div>
+    </div>
+
+    <section class="steps" aria-label="كيف يعمل سوقنا">
+      <div class="step">
+        <span class="step-num">١</span>
+        <div>
+          <h3>سجّل حسابك</h3>
+          <p>أنشئ حساباً باسم مستخدم وكلمة سر جديدة خلال ثوانٍ، ثم سجّل الدخول.</p>
+        </div>
+      </div>
+      <div class="step">
+        <span class="step-num">٢</span>
+        <div>
+          <h3>اعرض منتجاتك</h3>
+          <p>أضف منتجاً بالعنوان والسعر والوصف، وسيظهر مباشرة لكل الزوّار.</p>
+        </div>
+      </div>
+      <div class="step">
+        <span class="step-num">٣</span>
+        <div>
+          <h3>راسل وتواصل</h3>
+          <p>ابدأ محادثة خاصة مع أي عضو أو بائع واتفقوا على التفاصيل بأمان.</p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="footer-inner container">
+      <span>🛍️ سوقنا — منظمة مجتمعية · جميع الحقوق محفوظة 2026</span>
+      <a href="auth.html?mode=signup">انضم إلينا</a>
+    </div>
+  </footer>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.58.0/dist/umd/supabase.js"></script>
+  <script src="config.js?v=4"></script>
+  <script src="app.js?v=4"></script>
+  <script>
+    const grid = document.getElementById("product-grid");
+    const chipsEl = document.getElementById("chips");
+    const countEl = document.getElementById("result-count");
+    const searchInput = document.getElementById("search-input");
+
+    const params = new URLSearchParams(location.search);
+    const state = {
+      q: params.get("q") || "",
+      category: params.get("category") || "الكل",
+      categories: [],
+    };
+    searchInput.value = state.q;
+
+    Souq.renderHeader("home").then((user) => {
+      const banner = document.getElementById("admin-banner");
+      if (banner && user && user.isAdmin) banner.hidden = false;
+    });
+
+    function renderChips() {
+      const items = ["الكل", ...state.categories];
+      chipsEl.innerHTML = items
+        .map(
+          (cat) =>
+            `<button class="chip${state.category === cat ? " active" : ""}" type="button" role="tab" aria-selected="${state.category === cat}" data-cat="${Souq.esc(cat)}">${Souq.esc(cat)}</button>`
+        )
+        .join("");
+      chipsEl.querySelectorAll(".chip").forEach((chip) => {
+        chip.addEventListener("click", () => {
+          state.category = chip.dataset.cat;
+          renderChips();
+          loadProducts();
+        });
+      });
+    }
+
+    function updateURL() {
+      const next = new URL(location.href);
+      if (state.q) next.searchParams.set("q", state.q);
+      else next.searchParams.delete("q");
+      if (state.category && state.category !== "الكل")
+        next.searchParams.set("category", state.category);
+      else next.searchParams.delete("category");
+      history.replaceState(null, "", next);
+    }
+
+    async function loadProducts() {
+      grid.innerHTML =
+        '<div class="loading-row"><span class="spinner"></span> جاري تحميل المنتجات...</div>';
+      const query = new URLSearchParams();
+      if (state.q) query.set("q", state.q);
+      if (state.category && state.category !== "الكل")
+        query.set("category", state.category);
+
+      try {
+        const data = await Souq.api("/api/products?" + query.toString());
+        state.categories = data.categories || state.categories;
+        if (chipsEl.childElementCount !== state.categories.length + 1) renderChips();
+
+        const products = data.products || [];
+        countEl.textContent = products.length
+          ? `${products.length} ${products.length === 1 ? "منتج" : "منتجات"}`
+          : "";
+
+        if (!products.length) {
+          const storeEmpty =
+            !state.q &&
+            state.category === "الكل" &&
+            Number(data.total || 0) === 0;
+          if (storeEmpty) {
+            let firstUser = true;
+            try {
+              const status = await Souq.api("/api/status");
+              firstUser = Boolean(status.firstUser);
+            } catch {}
+            grid.innerHTML = `
+              <div class="empty">
+                <span class="empty-icon">🌱</span>
+                <p>السوق فارغ الآن — كن أول من يعرض منتجاً.</p>
+                ${
+                  firstUser
+                    ? "<p>أول حساب يسجّل في الموقع يصبح مدير المنظمة تلقائياً.</p>"
+                    : "<p>سجّل دخولك وأضف أول منتج للمنظمة.</p>"
+                }
+                <div style="margin-top:16px;display:flex;gap:8px;justify-content:center;flex-wrap:wrap">
+                  <a class="btn btn-primary" href="auth.html?mode=signup">أنشئ حسابك</a>
+                  <a class="btn btn-ghost" href="sell.html">أضف منتجاً</a>
+                </div>
+              </div>`;
+            return;
+          }
+          grid.innerHTML = `
+            <div class="empty">
+              <span class="empty-icon">🔎</span>
+              <p>لا توجد منتجات مطابقة لبحثك.</p>
+              <p>جرّب كلمة أخرى أو تصنيفاً مختلفاً.</p>
+            </div>`;
+          return;
+        }
+
+        grid.innerHTML = products.map(Souq.productCard).join("");
+      } catch (err) {
+        grid.innerHTML = `
+          <div class="empty">
+            <span class="empty-icon">⚠️</span>
+            <p>تعذّر تحميل المنتجات.</p>
+            <p>تأكد من تشغيل السيرفر ثم أعد المحاولة.</p>
+          </div>`;
+      }
+    }
+
+    document.getElementById("search-form").addEventListener("submit", (e) => {
+      e.preventDefault();
+      state.q = searchInput.value.trim();
+      updateURL();
+      loadProducts();
+    });
+
+    let debounce;
+    searchInput.addEventListener("input", () => {
+      clearTimeout(debounce);
+      debounce = setTimeout(() => {
+        const value = searchInput.value.trim();
+        if (value === state.q) return;
+        state.q = value;
+        updateURL();
+        loadProducts();
+      }, 400);
+    });
+
+    renderChips();
+    loadProducts();
+  </script>
+</body>
+</html>

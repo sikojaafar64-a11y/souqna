@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>الدخول أو إنشاء حساب — سوقنا</title>
+  <meta name="description" content="سجّل حساباً جديداً في سوقنا باسم مستخدم وكلمة سر، أو سجّل الدخول إلى حسابك.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css?v=4">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%9B%8D%EF%B8%8F%3C/text%3E%3C/svg%3E">
+</head>
+<body data-page="auth">
+  <header id="site-header" class="site-header"></header>
+
+  <main class="container">
+    <div class="auth-wrap">
+      <div class="auth-card">
+        <div class="auth-logo" aria-hidden="true">🛍️</div>
+        <h1 id="auth-title">أهلاً بعودتك</h1>
+        <p class="sub" id="auth-sub">سجّل الدخول لمتابعة محادثاتك وإدارة منتجاتك.</p>
+
+        <div class="tabs" role="tablist" aria-label="نوع الدخول">
+          <button class="tab active" id="tab-login" type="button" role="tab" aria-selected="true">تسجيل الدخول</button>
+          <button class="tab" id="tab-signup" type="button" role="tab" aria-selected="false">حساب جديد</button>
+        </div>
+
+        <div class="form-error" id="form-error" role="alert"></div>
+
+        <!-- دخول -->
+        <form id="login-form" novalidate>
+          <div class="field">
+            <label for="login-username">اسم المستخدم</label>
+            <input class="input" id="login-username" name="username" autocomplete="username" placeholder="مثال: sara" required>
+          </div>
+          <div class="field">
+            <label for="login-password">كلمة السر</label>
+            <input class="input" id="login-password" name="password" type="password" autocomplete="current-password" placeholder="••••••" required>
+          </div>
+          <button class="btn btn-primary btn-block" type="submit" id="login-submit">دخول</button>
+        </form>
+
+        <!-- تسجيل -->
+        <form id="signup-form" novalidate hidden>
+          <div class="field">
+            <label for="signup-name">الاسم الظاهر</label>
+            <input class="input" id="signup-name" name="name" autocomplete="name" placeholder="اسمك كما سيظهر للأعضاء" maxlength="40" required>
+          </div>
+          <div class="field">
+            <label for="signup-username">اسم المستخدم</label>
+            <input class="input" id="signup-username" name="username" autocomplete="username" placeholder="3–20 حرفاً إنجليزياً أو أرقام أو _" maxlength="20" dir="ltr" required>
+          </div>
+          <div class="field">
+            <label for="signup-password">كلمة السر الجديدة</label>
+            <input class="input" id="signup-password" name="password" type="password" autocomplete="new-password" placeholder="6 أحرف على الأقل" required>
+          </div>
+          <div class="field">
+            <label for="signup-confirm">تأكيد كلمة السر</label>
+            <input class="input" id="signup-confirm" type="password" autocomplete="new-password" placeholder="أعد كتابة كلمة السر" required>
+          </div>
+          <button class="btn btn-primary btn-block" type="submit" id="signup-submit">إنشاء الحساب</button>
+          <p class="field-hint" id="signup-admin-hint" style="text-align:center;font-size:11px;color:var(--muted);margin:12px 0 0;line-height:1.7" hidden>
+            أول حساب يُسجَّل في الموقع يصبح مدير المنظمة تلقائياً.
+          </p>
+        </form>
+      </div>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="footer-inner container">
+      <span>🛍️ سوقنا — منظمة مجتمعية · جميع الحقوق محفوظة 2026</span>
+      <a href="index.html">العودة للرئيسية</a>
+    </div>
+  </footer>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.58.0/dist/umd/supabase.js"></script>
+  <script src="config.js?v=4"></script>
+  <script src="app.js?v=4"></script>
+  <script>
+    const params = new URLSearchParams(location.search);
+    const rawNext = params.get("next") || "";
+    let next =
+      rawNext && !rawNext.startsWith("//") && rawNext !== "/" ? rawNext : "index.html";
+    if (next === "/") next = "index.html";
+    const initialMode = params.get("mode") === "signup" ? "signup" : "login";
+
+    const errorBox = document.getElementById("form-error");
+    const titleEl = document.getElementById("auth-title");
+    const subEl = document.getElementById("auth-sub");
+    const loginForm = document.getElementById("login-form");
+    const signupForm = document.getElementById("signup-form");
+    const tabLogin = document.getElementById("tab-login");
+    const tabSignup = document.getElementById("tab-signup");
+
+    function showError(message) {
+      errorBox.textContent = message;
+      errorBox.classList.remove("show");
+      void errorBox.offsetWidth;
+      errorBox.classList.add("show");
+    }
+
+    function clearError() {
+      errorBox.classList.remove("show");
+    }
+
+    function setMode(mode) {
+      const isSignup = mode === "signup";
+      tabLogin.classList.toggle("active", !isSignup);
+      tabSignup.classList.toggle("active", isSignup);
+      tabLogin.setAttribute("aria-selected", String(!isSignup));
+      tabSignup.setAttribute("aria-selected", String(isSignup));
+      loginForm.hidden = isSignup;
+      signupForm.hidden = !isSignup;
+      titleEl.textContent = isSignup ? "أنشئ حسابك في سوقنا" : "أهلاً بعودتك";
+      subEl.textContent = isSignup
+        ? "اختر اسم مستخدماً جديداً وكلمة سر، وستصبح جزءاً من السوق فوراً."
+        : "سجّل الدخول لمتابعة محادثاتك وإدارة منتجاتك.";
+      clearError();
+    }
+
+    tabLogin.addEventListener("click", () => setMode("login"));
+    tabSignup.addEventListener("click", () => setMode("signup"));
+    setMode(initialMode);
+
+    Souq.renderHeader("auth").then((user) => {
+      if (user) location.replace(next);
+    });
+
+    // إظهار ملاحظة "أول حساب يصبح مديراً" عند الحاجة فقط
+    Souq.api("/api/status")
+      .then((data) => {
+        const hint = document.getElementById("signup-admin-hint");
+        if (hint && data && data.firstUser) hint.hidden = false;
+      })
+      .catch(() => {});
+
+    // تعبئة اسم المستخدم بسرعة عند العودة من صفحة أخرى
+    document.getElementById("login-username").focus();
+
+    loginForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      clearError();
+      const username = document.getElementById("login-username").value.trim();
+      const password = document.getElementById("login-password").value;
+      if (!username || !password) return showError("أدخل اسم المستخدم وكلمة السر");
+
+      const btn = document.getElementById("login-submit");
+      btn.disabled = true;
+      btn.textContent = "جارٍ الدخول...";
+      try {
+        await Souq.api("/api/auth/login", { body: { username, password } });
+        location.replace(next);
+      } catch (err) {
+        showError(err.message);
+        btn.disabled = false;
+        btn.textContent = "دخول";
+      }
+    });
+
+    signupForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      clearError();
+      const name = document.getElementById("signup-name").value.trim();
+      const username = document.getElementById("signup-username").value.trim();
+      const password = document.getElementById("signup-password").value;
+      const confirm = document.getElementById("signup-confirm").value;
+
+      if (name.length < 2) return showError("اكتب اسمك الظاهر (حرفان على الأقل)");
+      if (!/^[a-zA-Z0-9_]{3,20}$/.test(username))
+        return showError("اسم المستخدم يجب أن يكون 3–20 حرفاً إنجليزياً أو أرقاماً أو _");
+      if (password.length < 6) return showError("كلمة السر يجب أن تكون 6 أحرف على الأقل");
+      if (password !== confirm) return showError("كلمتا السر غير متطابقتين");
+
+      const btn = document.getElementById("signup-submit");
+      btn.disabled = true;
+      btn.textContent = "جارٍ إنشاء الحساب...";
+      try {
+        const data = await Souq.api("/api/auth/signup", {
+          body: { name, username, password },
+        });
+        // أول حساب يصبح مديراً: نفتح له لوحة الإدارة مباشرة
+        const target =
+          data.user && data.user.isAdmin && next === "index.html" ? "admin.html" : next;
+        location.replace(target);
+      } catch (err) {
+        showError(err.message);
+        btn.disabled = false;
+        btn.textContent = "إنشاء الحساب";
+      }
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,314 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>أضف منتجاً — سوقنا</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css?v=4">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%9B%8D%EF%B8%8F%3C/text%3E%3C/svg%3E">
+</head>
+<body data-page="sell">
+  <header id="site-header" class="site-header"></header>
+
+  <main class="container">
+    <div class="sell-layout">
+      <div class="sell-card">
+        <h1>أضف منتجاً للبيع</h1>
+        <p class="sub">
+          املأ التفاصيل وسيظهر منتجك مباشرة في السوق. يمكن للأعضاء مراسلتك
+          أو إرسال طلب شراء مباشرة.
+        </p>
+
+        <div class="form-error" id="form-error" role="alert"></div>
+
+        <form id="sell-form" novalidate>
+          <div class="field">
+            <label for="p-title">عنوان المنتج</label>
+            <input class="input" id="p-title" maxlength="80" placeholder="مثال: سماعات لاسلكية بحالة ممتازة" required>
+          </div>
+
+          <div class="form-row">
+            <div class="field">
+              <label for="p-price">السعر (د.ع)</label>
+              <input class="input" id="p-price" type="number" min="1" step="1" inputmode="numeric" placeholder="25000" required>
+            </div>
+            <div class="field">
+              <label for="p-category">التصنيف</label>
+              <select class="input" id="p-category"></select>
+            </div>
+          </div>
+
+          <div class="field">
+            <label for="p-image">صورة المنتج <span class="hint" style="font-weight:500">(اختياري)</span></label>
+            <div class="upload-zone" id="upload-zone">
+              <div class="upload-preview" id="upload-preview" aria-hidden="true">🖼️</div>
+              <div class="upload-text">
+                اسحب الصورة هنا أو اضغط للاختيار
+                <small>JPG أو PNG أو WebP — تُضغط تلقائياً. الحد الأقصى 12MB</small>
+              </div>
+              <button class="upload-remove" id="upload-remove" type="button" hidden>إزالة</button>
+              <input type="file" id="p-image" accept="image/png,image/jpeg,image/webp" hidden>
+            </div>
+          </div>
+
+          <div class="field">
+            <label>أيقونة احتياطية <span class="hint" style="font-weight:500">(تُستخدم إن لم تضف صورة)</span></label>
+            <div class="emoji-picker" id="emoji-picker"></div>
+          </div>
+
+          <div class="field">
+            <label for="p-desc">الوصف</label>
+            <textarea class="input" id="p-desc" maxlength="1500" placeholder="اذكر حالة المنتج، المقاسات، سبب البيع، وطريقة التسليم..."></textarea>
+            <span class="hint">الوصف الواضح يزيد فرص البيع ويسهّل التواصل.</span>
+          </div>
+
+          <div class="form-actions">
+            <button class="btn btn-primary" type="submit" id="publish-btn">نشر المنتج</button>
+            <a class="btn btn-ghost" href="index.html">إلغاء</a>
+          </div>
+        </form>
+      </div>
+
+      <aside class="preview-side">
+        <div class="preview-label">👀 معاينة بطاقة المنتج</div>
+        <div class="preview-card">
+          <div class="tile cat-other" id="pv-tile">
+            <span class="tile-emoji" id="pv-emoji" aria-hidden="true">📦</span>
+            <span class="cat-tag" id="pv-cat">أخرى</span>
+          </div>
+          <div class="product-body">
+            <div class="product-title" id="pv-title">عنوان منتجك سيظهر هنا</div>
+            <div class="price" id="pv-price">0 د.ع</div>
+            <div class="seller" id="pv-seller"></div>
+          </div>
+        </div>
+        <p class="preview-note">هكذا سيرى الأعضاء منتجك في صفحة المنتجات.</p>
+      </aside>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="footer-inner container">
+      <span>🛍️ سوقنا — منظمة مجتمعية · جميع الحقوق محفوظة 2026</span>
+      <a href="index.html">تصفّح السوق</a>
+    </div>
+  </footer>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.58.0/dist/umd/supabase.js"></script>
+  <script src="config.js?v=4"></script>
+  <script src="app.js?v=4"></script>
+  <script>
+    const EMOJIS = ["📦","🎧","💻","📱","⌚","🎮","🏮","☕","🍳","🧣","👕","👟","💍","📚","🎨","🪴","🧸","🛋️"];
+    const errorBox = document.getElementById("form-error");
+    const form = document.getElementById("sell-form");
+    const titleEl = document.getElementById("p-title");
+    const priceEl = document.getElementById("p-price");
+    const catEl = document.getElementById("p-category");
+    const descEl = document.getElementById("p-desc");
+    const picker = document.getElementById("emoji-picker");
+    const publishBtn = document.getElementById("publish-btn");
+    const zone = document.getElementById("upload-zone");
+    const fileInput = document.getElementById("p-image");
+    const previewBox = document.getElementById("upload-preview");
+    const removeBtn = document.getElementById("upload-remove");
+
+    const state = { me: null, emoji: "📦", categories: [], image: null, busy: false };
+
+    function showError(message) {
+      errorBox.textContent = message;
+      errorBox.classList.remove("show");
+      void errorBox.offsetWidth;
+      errorBox.classList.add("show");
+    }
+
+    function renderPicker() {
+      picker.innerHTML = EMOJIS.map(
+        (e) =>
+          `<button class="emoji-option${state.emoji === e ? " selected" : ""}" type="button" data-emoji="${e}" aria-label="أيقونة ${e}">${e}</button>`
+      ).join("");
+      picker.querySelectorAll(".emoji-option").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          state.emoji = btn.dataset.emoji;
+          renderPicker();
+          updatePreview();
+        });
+      });
+    }
+
+    function renderUpload() {
+      if (state.image) {
+        previewBox.innerHTML = `<img src="${state.image}" alt="معاينة الصورة">`;
+        removeBtn.hidden = false;
+      } else {
+        previewBox.textContent = "🖼️";
+        removeBtn.hidden = true;
+      }
+      updatePreview();
+    }
+
+    function updatePreview() {
+      const category = catEl.value || "أخرى";
+      const tile = document.getElementById("pv-tile");
+      tile.className =
+        "tile " + Souq.catClass(category) + (state.image ? " has-image" : "");
+      tile.innerHTML =
+        (state.image
+          ? `<img class="tile-img" src="${state.image}" alt="">`
+          : `<span class="tile-emoji" aria-hidden="true">${state.emoji}</span>`) +
+        `<span class="cat-tag">${Souq.esc(category)}</span>`;
+
+      document.getElementById("pv-title").textContent =
+        titleEl.value.trim() || "عنوان منتجك سيظهر هنا";
+      document.getElementById("pv-price").textContent = Souq.money(
+        Number(priceEl.value) || 0
+      );
+      document.getElementById("pv-seller").innerHTML = state.me
+        ? `${Souq.avatarHTML(state.me, 20)}<span>${Souq.esc(state.me.name)}</span>${Souq.verifiedHTML(state.me)}`
+        : "";
+    }
+
+    // ضغط الصورة داخل المتصفح قبل رفعها
+    function compressImage(file) {
+      return new Promise((resolve, reject) => {
+        if (!file.type.startsWith("image/")) {
+          return reject(new Error("الملف ليس صورة"));
+        }
+        if (file.size > 12 * 1024 * 1024) {
+          return reject(new Error("حجم الصورة كبير جداً (الحد 12MB)"));
+        }
+        const url = URL.createObjectURL(file);
+        const img = new Image();
+        img.onload = () => {
+          const max = 1200;
+          const scale = Math.min(1, max / img.width, max / img.height);
+          const canvas = document.createElement("canvas");
+          canvas.width = Math.max(1, Math.round(img.width * scale));
+          canvas.height = Math.max(1, Math.round(img.height * scale));
+          const ctx = canvas.getContext("2d");
+          ctx.fillStyle = "#ffffff";
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          URL.revokeObjectURL(url);
+          resolve(canvas.toDataURL("image/jpeg", 0.84));
+        };
+        img.onerror = () => {
+          URL.revokeObjectURL(url);
+          reject(new Error("تعذّر قراءة الصورة، جرّب صورة أخرى"));
+        };
+        img.src = url;
+      });
+    }
+
+    async function handleFile(file) {
+      if (!file || state.busy) return;
+      state.busy = true;
+      errorBox.classList.remove("show");
+      previewBox.innerHTML = '<span class="spinner"></span>';
+      try {
+        state.image = await compressImage(file);
+        renderUpload();
+      } catch (err) {
+        showError(err.message);
+        renderUpload();
+      } finally {
+        state.busy = false;
+        fileInput.value = "";
+      }
+    }
+
+    zone.addEventListener("click", (e) => {
+      if (e.target === removeBtn || removeBtn.contains(e.target)) return;
+      fileInput.click();
+    });
+
+    fileInput.addEventListener("change", () => handleFile(fileInput.files[0]));
+
+    ["dragenter", "dragover"].forEach((type) => {
+      zone.addEventListener(type, (e) => {
+        e.preventDefault();
+        zone.classList.add("dragover");
+      });
+    });
+    ["dragleave", "drop"].forEach((type) => {
+      zone.addEventListener(type, (e) => {
+        e.preventDefault();
+        zone.classList.remove("dragover");
+      });
+    });
+    zone.addEventListener("drop", (e) => {
+      const file = e.dataTransfer && e.dataTransfer.files[0];
+      handleFile(file);
+    });
+
+    removeBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      state.image = null;
+      renderUpload();
+    });
+
+    [titleEl, priceEl, descEl, catEl].forEach((el) => {
+      el.addEventListener("input", updatePreview);
+      el.addEventListener("change", updatePreview);
+    });
+
+    async function init() {
+      const me = await Souq.requireUser("sell.html");
+      if (!me) return;
+      state.me = me;
+      await Souq.renderHeader("sell");
+
+      try {
+        const data = await Souq.api("/api/categories");
+        state.categories = data.categories || [];
+      } catch {
+        state.categories = ["إلكترونيات", "منزل ومطبخ", "حرف يدوية", "أزياء", "كتب", "أخرى"];
+      }
+      catEl.innerHTML = state.categories
+        .map((c) => `<option value="${Souq.esc(c)}">${Souq.esc(c)}</option>`)
+        .join("");
+
+      renderPicker();
+      renderUpload();
+    }
+
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      errorBox.classList.remove("show");
+
+      const title = titleEl.value.trim();
+      const price = Number(priceEl.value);
+      const category = catEl.value;
+      const description = descEl.value.trim();
+
+      if (title.length < 3) return showError("عنوان المنتج قصير جداً (3 أحرف على الأقل)");
+      if (!Number.isFinite(price) || price <= 0) return showError("أدخل سعراً صحيحاً أكبر من صفر");
+      if (!category) return showError("اختر تصنيفاً للمنتج");
+
+      publishBtn.disabled = true;
+      publishBtn.textContent = "جارٍ النشر...";
+      try {
+        const data = await Souq.api("/api/products", {
+          body: {
+            title,
+            price,
+            category,
+            description,
+            emoji: state.emoji,
+            image: state.image,
+          },
+        });
+        location.href = "product.html?id=" + encodeURIComponent(data.product.id);
+      } catch (err) {
+        showError(err.message);
+        publishBtn.disabled = false;
+        publishBtn.textContent = "نشر المنتج";
+      }
+    });
+
+    init();
+  </script>
+</body>
+</html>
