@@ -184,7 +184,12 @@ begin
     raise exception 'change_not_allowed';
   end if;
 
-  if new.buyer_id <> old.buyer_id
+  -- إذا انحذف المنتج نفسه (on delete set null) نسمح بتفريغ المرجع فقط
+  if new.product_id is null
+     and old.product_id is not null
+     and not exists (select 1 from public.products where id = old.product_id) then
+    null;
+  elsif new.buyer_id <> old.buyer_id
      or new.seller_id <> old.seller_id
      or new.product_id is distinct from old.product_id
      or new.unit_price <> old.unit_price
