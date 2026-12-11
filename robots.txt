@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://sikojaafar64-a11y.github.io/souqna/sitemap.xml
